@@ -495,8 +495,8 @@ pages-as-code/
     class-pac-file.php             File parsing: front matter (incl. type:),
                                    body, asset resolution
     class-pac-pusher.php           Post-type-aware create/update,
-                                   hash comparison, asset meta
-    class-pac-cli.php              WP-CLI commands: push, pull, validate
+                                   hash comparison, push guard, asset meta
+    class-pac-cli.php              WP-CLI commands: push, pull, validate, hash
                                    (--post-type flag, path-style shorthand)
     class-pac-puller.php           Post extraction from WordPress
                                    (any registered post type)
@@ -504,6 +504,8 @@ pages-as-code/
     class-pac-validator.php        Block markup validation service
     class-pac-assets.php           Frontend + editor CSS/JS enqueue
                                    (every registered post type)
+    class-pac-asset-path.php       Asset paths stored relative to
+                                   WP_CONTENT_DIR (relative/absolute/URL)
   .claude/skills/pages-as-code/    Claude Code skill (copied to pages root —
                                    skipped when pac_pages_root is filtered)
   assets/
@@ -514,6 +516,7 @@ pages-as-code/
     pre-commit                     Suite kit hook: version sync + readme.txt (core.hooksPath tools)
     release                        Suite kit: tools/release patch|minor|major
     check.php                      Loading-precision check (wp eval-file, read-only)
+    check-push-guard.php           Push-guard check on two throwaway private pages (wp eval-file)
     load-budget.php                Storefront budget for `wp kaupang-assets audit --budget`
   CHANGELOG.md                     The one changelog (Keep a Changelog)
   CLAUDE.md                        Plugin development instructions
