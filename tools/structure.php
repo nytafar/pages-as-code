@@ -354,7 +354,7 @@ function parse(string $rel, string $src): array {
         }
         if ($tid === T_CONSTANT_ENCAPSED_STRING || $tid === T_ENCAPSED_AND_WHITESPACE) {
             $raw = $tx;
-            $val = $tid === T_CONSTANT_ENCAPSED_STRING ? unquote($tx) : $tx;
+            $val = $tid === T_CONSTANT_ENCAPSED_STRING ? unquote($tx) : stripcslashes($tx); // "Kaupang\\Core\\$x" names Kaupang\Core
             $marker = null;
             if ($lastComment !== null && preg_match('#^/\*\s*=\s*([\\\\\w]+)::(\w+)\s*\*/$#', trim($lastComment[0]), $mm)) {
                 // the marker must be the comment right before this string
