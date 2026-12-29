@@ -4,6 +4,9 @@ All notable changes to Pages as Code will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Requires PHP 8.5. Every class constant has its type.
+
 ## [1.11.0] - 2026-11-26
 
 ### Added

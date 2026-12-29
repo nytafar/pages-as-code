@@ -10,7 +10,7 @@
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: pages-as-code
  * Requires at least: 6.0
- * Requires PHP: 7.4
+ * Requires PHP: 8.5
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
