@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 /**
- * Kaupang suite pre-commit hook: one version, synced everywhere. (kit v2.4, docs/kit/)
+ * Kaupang suite pre-commit hook: one version, synced everywhere. (kit v2.5, docs/kit/)
  *
  * The plugin header `Version:` in <repo-folder>.php is the single source of truth. On every commit:
  *   1. syncs it into the *_VERSION constant, readme.txt `Stable tag:`, readme.meta.json `stableTag`,
@@ -13,7 +13,9 @@
  *      `return [...]` data are exempt. `php tools/pre-commit --cli-guards` checks every tracked file (exit 1 on any);
  *   5. runs tools/pre-commit-check if present, via the interpreter in its shebang (php/sh/bash), exec bit or not
  *      (plugin-local checks, e.g. build --check — note: those see the working tree, not the index, so keep generated
- *      files staged together with their sources).
+ *      files staged together with their sources);
+ *   6. runs tools/structure.php when the plugin has tools/structure/rules.php: a new break of the code rules is refused
+ *      (it too sees the working tree).
  *
  * Install (per checkout, as the site user), one of:
  *   GridPane server: git config core.hooksPath /usr/local/share/kaupang-kit/hooks && git config core.fileMode false
@@ -318,6 +320,13 @@ if ( is_file( 'tools/pre-commit-check' ) ) {
 	passthru( escapeshellarg( $via ) . ' tools/pre-commit-check', $code );
 	if ( 0 !== $code ) {
 		fail( 'tools/pre-commit-check failed.' );
+	}
+}
+
+if ( is_file( 'tools/structure.php' ) && is_file( 'tools/structure/rules.php' ) ) {
+	exec( 'php tools/structure.php --quiet', $structure, $code );
+	if ( 0 !== $code ) {
+		fail( "tools/structure.php:\n" . implode( "\n", $structure ) );
 	}
 }
 

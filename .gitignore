@@ -2,3 +2,6 @@
 .gstack/*.*
 
 
+
+.claude/settings.local.json
+/pages-as-code/
