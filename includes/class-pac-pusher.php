@@ -180,6 +180,10 @@ final class PAC_Pusher {
 			update_post_meta( $id, "_pac_$kind", wp_slash( substr( $asset, 0, $at ) ) );
 			update_post_meta( $id, "_pac_{$kind}_hash", substr( $asset, $at + 1 ) );
 		}
+		// Only meta or the page's css and js: the post is saved all the same, since page caches are emptied by the save.
+		if ( array() === $data && array() !== $decision->meta + $decision->assets ) {
+			wp_update_post( array( 'ID' => $id ) );
+		}
 
 		$keys = array_map( strval( ... ), array_keys( $wanted->meta ) );
 		$keys ? update_post_meta( $id, '_pac_meta_keys', $keys ) : delete_post_meta( $id, '_pac_meta_keys' );
@@ -190,13 +194,24 @@ final class PAC_Pusher {
 		update_post_meta( $id, '_pac_hash', $file->hash );
 		update_post_meta( $id, '_pac_last_push_gmt', gmdate( 'c' ) );
 		update_post_meta( $id, '_pac_content_hash', self::content_hash( $fields['content'] ) );
-		$meta = array();
+		self::record( $id, array_keys( $wanted->fields ), $keys );
+		return $id;
+	}
+
+	/**
+	 * What the file and the post agree on now, beside the content: what a later push compares the post with.
+	 *
+	 * @param string[] $fields Names of the fields the file holds.
+	 * @param string[] $keys   Its meta keys.
+	 */
+	public static function record( int $id, array $fields, array $keys ): void {
+		clean_post_cache( $id );
+		$holds = array_diff_key( array_intersect_key( self::fields( get_post( $id ) ), array_flip( $fields ) ), array( 'content' => 1 ) );
+		$meta  = array();
 		foreach ( $keys as $key ) {
 			$meta[ $key ] = (string) get_post_meta( $id, $key, true );
 		}
-		$said = array_diff_key( array_intersect_key( $fields, $wanted->fields ), array( 'content' => 1 ) );
-		update_post_meta( $id, '_pac_written', wp_slash( array( 'fields' => $said, 'meta' => $meta ) ) );
-		return $id;
+		update_post_meta( $id, '_pac_written', wp_slash( array( 'fields' => $holds, 'meta' => $meta ) ) );
 	}
 
 	/** Why a push was refused, and what to do. */

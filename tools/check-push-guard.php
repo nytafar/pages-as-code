@@ -179,6 +179,27 @@ for ( $i = 0; $i < 3; $i++ ) {
 	get_post( $uid )->post_title === $file->title || $fail( "round {$i}: the pulled title reads {$file->title}" );
 	$expect_status( PAC_Pusher::push( $file ), 'unchanged', "pull and push, round {$i}" );
 }
+
+// 6e. A pulled file has seen the whole page as it was then: its title may change in the file; one changed in WordPress since is safe.
+$retitle = static function ( $title ) use ( $root, $pulled ) {
+	file_put_contents( "{$root}/{$pulled['file']}", preg_replace( '/^title:.*$/m', "title: {$title}", file_get_contents( "{$root}/{$pulled['file']}" ) ) );
+};
+wp_update_post( array( 'ID' => $uid, 'post_title' => 'Changed in WordPress' ) );
+$pulled = PAC_Puller::pull( $slug_u, 'page', array( 'force' => true ) );
+$retitle( 'Changed in the file' );
+$expect_status( $push( $pulled['file'] ), 'updated', 'pulled, then a new title in the file' );
+wp_update_post( array( 'ID' => $uid, 'post_title' => 'Changed in WordPress again', 'post_status' => 'draft' ) );
+$expect_refusal( $pulled['file'], $uid, 'pac_post_changed', 'the same file after the title and status changed in WordPress, though its expect_hash fits' );
+PAC_Puller::pull( $slug_u, 'page', array( 'revision_suffix' => true ) );
+$expect_refusal( $pulled['file'], $uid, 'pac_post_changed', 'a copy pulled beside the file does not make the file newer' );
+array_map( 'unlink', glob( "{$root}/*.r*.html" ) );
+
+// 6f. A push that changes only a field saves the post too: that is what empties the page cache.
+$pulled = PAC_Puller::pull( $slug_u, 'page', array( 'force' => true ) );
+file_put_contents( "{$root}/{$pulled['file']}", preg_replace( '/pac_guard_a: .*/', 'pac_guard_a: three', file_get_contents( "{$root}/{$pulled['file']}" ), -1, $n ) );
+$saves = did_action( 'save_post_page' );
+array( 'meta pac_guard_a' ) === $expect_status( $push( $pulled['file'] ), 'updated', 'only a field changed' )['changed'] && 1 === $n && did_action( 'save_post_page' ) === $saves + 1 || $fail( 'a push of one field did not save the post' );
+
 $file = PAC_File::parse( '../' . basename( $root ) . '-x/../../etc/hostname' );
 is_wp_error( $file ) && 'pac_path_traversal' === $file->get_error_code() || $fail( 'a path outside the root was read' );
 $write( 'word.html', $slug_u, $para( 'x' ) );

@@ -94,7 +94,8 @@ the content (`_pac_content_hash`), and the title, status, parent, template and f
 push would change must still be what pac wrote.
 
 A file made from the content as it is now has seen the edits, and goes through: its `expect_hash:` line, which `wp pac pull`
-writes, equals the hash of the post's content. A post pac never pushed (an existing page the file replaces) goes through only
+writes, equals the hash of the post's content. It vouches for the content only: a title, status, template or field changed in
+WordPress is refused all the same. `wp pac pull` records those as seen, so they may change in the file afterwards. A post pac never pushed (an existing page the file replaces) goes through only
 that way. Record the hash with `wp pac hash <slug>` when you have seen the content that will be replaced.
 
 A refusal writes nothing: no revision and no meta. The error code is `pac_post_changed`, `pac_expect_hash_mismatch` or

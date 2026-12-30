@@ -3,7 +3,7 @@
  * PAC_Decision — What a push does to a post: a comparison of the file, the post and what pac last wrote. No WordPress.
  *
  * The file wins over what pac wrote. It never wins over what somebody changed in WordPress since: then the push is
- * refused and names what was changed, unless the file has seen it (`expect_hash:`) or the push is forced.
+ * refused and names what was changed, unless the file has seen it (`expect_hash:`, for the content) or the push is forced.
  *
  * @package Pages_as_Code
  */
@@ -73,7 +73,7 @@ final readonly class PAC_Decision {
 			}
 		}
 
-		$edited = $force || $seen ? array() : self::edited( $file, $post, $same_file, $fields, $meta );
+		$edited = $force ? array() : self::edited( $file, $post, $same_file, $seen, $fields, $meta );
 		if ( array() !== $edited ) {
 			return new self( self::REFUSE, why: 'pac_post_changed', edited: $edited );
 		}
@@ -94,15 +94,17 @@ final readonly class PAC_Decision {
 	/**
 	 * What this push would write over that somebody changed in WordPress since pac's last push.
 	 *
+	 * `expect_hash:` says the file has seen the content, and nothing of the title, the status or the rest.
+	 *
 	 * Before 1.12.0 pac kept no record but the content's. There, if this is the file it pushed, the file says what it wrote.
 	 *
 	 * @param array<string,string>  $fields
 	 * @param array<string,?string> $meta
 	 * @return string[]
 	 */
-	private static function edited( PAC_Wanted $file, PAC_Standing $post, bool $same_file, array $fields, array $meta ): array {
+	private static function edited( PAC_Wanted $file, PAC_Standing $post, bool $same_file, bool $seen, array $fields, array $meta ): array {
 		$written = $post->written ?? ( $same_file ? array( 'fields' => $file->fields, 'meta' => $file->meta ) : array( 'fields' => array(), 'meta' => array() ) );
-		$out     = isset( $fields['content'] ) && ! $post->as_pushed ? array( 'content' ) : array();
+		$out     = isset( $fields['content'] ) && ! $post->as_pushed && ! $seen ? array( 'content' ) : array();
 		foreach ( array_keys( array_diff_key( $fields, array( 'content' => 1 ) ) ) as $name ) {
 			if ( isset( $written['fields'][ $name ] ) && ! self::same( $name, $written['fields'][ $name ], $post->fields[ $name ] ) ) {
 				$out[] = $name;

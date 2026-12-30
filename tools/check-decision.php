@@ -49,6 +49,7 @@ $table = array(
 	'the same edit made in both'                   => array( $file( $edited ), $post( $edited, as_pushed: false ), false, 'unchanged' ),
 	'the file ends with a line break'              => array( $file( array( 'content' => "one\n" ) ), $post(), false, 'unchanged' ),
 	'the file has seen the edit'                   => array( $file( array( 'content' => 'two' ), expects: $sees ), $post( $edited, as_pushed: false ), false, 'updated', array( 'content' => 'two' ) ),
+	'it has seen the text, not the title or status' => array( $file( array( 'content' => 'two' ), expects: $sees ), $post( array( 'title' => 'Hvem vi er', 'status' => 'private' ) + $edited, m: array( 'a' => '9' ), as_pushed: false ), false, 'refused', 'pac_post_changed', array( 'title', 'status', 'meta a' ) ),
 	'the title changed in WordPress'               => array( $file( hash: 'old' ), $post( array( 'title' => 'Hvem vi er' ) ), false, 'refused', 'pac_post_changed', array( 'title' ) ),
 	'the title in WordPress, the text in the file' => array( $file( array( 'content' => 'two' ) ), $post( array( 'title' => 'Hvem vi er' ) ), false, 'refused', 'pac_post_changed', array( 'title' ) ),
 	'P1 a stylesheet added beside the same file'   => array( $file( as: array( 'js' => 'pac/x.js|h2' ), hash: 'old' ), $post(), false, 'updated', array(), array(), array( 'js' => 'pac/x.js|h2' ) ),

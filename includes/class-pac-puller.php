@@ -66,6 +66,10 @@ final class PAC_Puller {
 		// Write pull tracking meta.
 		update_post_meta( $post->ID, '_pac_pulled_revision', $revision_id );
 		update_post_meta( $post->ID, '_pac_pulled_gmt', gmdate( 'c' ) );
+		// The file has now seen every field, so changing one in it is no conflict. A copy beside the file hasn't become the file.
+		if ( empty( $options['revision_suffix'] ) ) {
+			PAC_Pusher::record( $post->ID, array_diff( array_keys( $fields ), array( 'meta' ) ), array_map( strval( ... ), array_keys( $fields['meta'] ?? array() ) ) );
+		}
 
 		return array(
 			'status'    => 'pulled',

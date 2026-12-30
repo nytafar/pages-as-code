@@ -17,7 +17,7 @@ All notable changes to Pages as Code will be documented in this file.
 
 ### Fixed
 - A page edited in WordPress and pushed again from an unchanged file was called "unchanged", also with `--force`. It is refused now, and `--force` puts the file back.
-- A stylesheet or script added beside an unchanged page is picked up.
+- A stylesheet or script added beside an unchanged page is picked up, and the page cache is emptied for it as for a changed field.
 - A title with both a quote and a colon gained a backslash for every pull and push, and `007` came back as `7`. A backslash in a `meta:` value was lost.
 - Every pull and push added an empty line at the end of the page.
 
