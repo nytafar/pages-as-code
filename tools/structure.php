@@ -658,7 +658,7 @@ foreach ($parsed as $rel => $f) {
     }
 
     // ---- hook: hooks are added in the wiring only
-    if (!$wiring && $rules['hooks_in_wiring_only']) {
+    if (!$wiring && $rules['hooks_in_wiring_only'] && !$f['copy']) {
         foreach (matches($f['code'], '/(?<![\w>:$])\\\\?(add_action|add_filter)\s*\(\s*([^,)]+)/') as [$g, $line]) {
             $hook = preg_replace('/\s+/', ' ', trim($g[2]));
             $add('hook', $rel, $line, "{$sName} {$g[1]}({$hook})");
