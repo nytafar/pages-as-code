@@ -571,6 +571,7 @@ foreach (files($root, $rules['scope']) as $rel) {
     $src = (string) file_get_contents($root . '/' . $rel);
     $parsed[$rel] = parse($rel, $src);
     $parsed[$rel]['kit'] = preg_match('/@kit (\w+) v\d+ ([0-9a-f]{8})\b/', $src, $m) && kitHash($src) !== $m[2] ? $m[1] : '';
+    $parsed[$rel]['copy'] = $m !== [] && $parsed[$rel]['kit'] === '';
     foreach ($parsed[$rel]['classes'] as $fq => $info) {
         $known[$fq] = $rel;
         for ($ns = $fq; ($at = strrpos($ns, '\\')) !== false;) {
@@ -642,8 +643,8 @@ foreach ($parsed as $rel => $f) {
         }
     }
 
-    // ---- sql
-    if (!under($rel, $rules['sql_homes'])) {
+    // ---- sql: a kit class that is still the kit's own text is judged in the kit
+    if (!under($rel, $rules['sql_homes']) && !$f['copy']) {
         foreach (array_unique($f['wpdb']) as $line) {
             $add('sql', $rel, $line, "{$sName} uses \$wpdb");
         }
