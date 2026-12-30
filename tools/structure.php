@@ -15,7 +15,7 @@
  *
  * Rules that always run: strict (a file without strict types), const-type (a class constant without a type), open-prop (a
  * public property anyone can write), long (a file over 600 lines), foreign (a class of another Kaupang plugin or the
- * theme named here), sql ($wpdb outside sql_homes), error-log (error_log outside error_log_home), kit-copy (a copy of a kit
+ * theme named here), missing (a class of its own that no file declares), sql ($wpdb outside sql_homes), error-log (error_log outside error_log_home), kit-copy (a copy of a kit
  * class, marked @kit, that was edited here and not in docs/kit/src).
  * Rules that run when their data is there: layer, front-call, hook, and the plugin's own under 'homes' and 'extra'.
  *
@@ -566,12 +566,16 @@ function args(string $code, int $open): array {
 
 $parsed = [];
 $known  = []; // every class of ours: fqcn => file
+$spaces = []; // every namespace of ours, so a `use` of one is not taken for a class
 foreach (files($root, $rules['scope']) as $rel) {
     $src = (string) file_get_contents($root . '/' . $rel);
     $parsed[$rel] = parse($rel, $src);
     $parsed[$rel]['kit'] = preg_match('/@kit (\w+) v\d+ ([0-9a-f]{8})\b/', $src, $m) && kitHash($src) !== $m[2] ? $m[1] : '';
     foreach ($parsed[$rel]['classes'] as $fq => $info) {
         $known[$fq] = $rel;
+        for ($ns = $fq; ($at = strrpos($ns, '\\')) !== false;) {
+            $spaces[$ns = substr($ns, 0, $at)] = true;
+        }
     }
 }
 
@@ -665,6 +669,14 @@ foreach ($parsed as $rel => $f) {
         $fq = resolve($f, $name);
         if (preg_match('/^(Kaupang|Ousia|Myrvann)\\\\/', $fq) && !str_starts_with($fq . '\\', NS) && !allowed($fq, $rules['foreign']) && $kind !== 'use') {
             $add('foreign', $rel, $line, "{$sName} names {$fq}");
+        }
+    }
+    // ---- missing: a class of the plugin's own that no file here declares. Not caught by lint, only by the request that needs it.
+    foreach ($f['refs'] as [$name, $line, $kind]) {
+        $fq = resolve($f, $name);
+        $class = $kind !== 'string' && ($kind !== 'name' || str_contains($name, '\\')) && !in_array($name, ['string', 'int'], true); // an enum's type
+        if ($class && str_starts_with($fq, NS) && !isset($known[$fq]) && !isset($spaces[$fq]) && !allowed($fq, $rules['foreign'])) {
+            $add('missing', $rel, $line, "{$sName} names {$fq}, which no file declares");
         }
     }
     foreach ($f['strings'] as [$val, $line]) {
