@@ -1,6 +1,6 @@
 <?php
 /**
- * The structure check, suite kit v2.5: every break of the suite's code rules in this plugin, against a baseline that may
+ * The structure check, suite kit v2.6: every break of the suite's code rules in this plugin, against a baseline that may
  * only shrink. Plain PHP, no WordPress, about a second. The commit hook runs it when tools/structure/rules.php exists.
  *
  *   php tools/structure.php                 list the breaks, compare with the baseline; exit 1 on a new one
@@ -15,7 +15,7 @@
  *
  * Rules that always run: strict (a file without strict types), const-type (a class constant without a type), open-prop (a
  * public property anyone can write), long (a file over 600 lines), foreign (a class of another Kaupang plugin or the
- * theme named here), missing (a class of its own that no file declares), sql ($wpdb outside sql_homes), error-log (error_log outside error_log_home), kit-copy (a copy of a kit
+ * theme named here), missing (a class of its own that no file declares, or a static member it doesn't have), sql ($wpdb outside sql_homes), error-log (error_log outside error_log_home), kit-copy (a copy of a kit
  * class, marked @kit, that was edited here and not in docs/kit/src).
  * Rules that run when their data is there: layer, front-call, hook, and the plugin's own under 'homes' and 'extra'.
  *
@@ -534,6 +534,33 @@ function matches(string $code, string $pattern): array {
     return $out;
 }
 
+/** The code with what is in quotes blanked out, newlines kept. */
+function unquoted(string $code): string {
+    return preg_replace_callback('/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/s', static fn(array $m): string => preg_replace('/[^\n]/', ' ', $m[0]), $code) ?? $code;
+}
+
+/** Whether a class of ours has a static member, itself or from a parent; null when that can't be seen from here. */
+function has(array $parsed, array $known, string $fq, string $kind, string $member): ?bool {
+    $f = $parsed[$known[$fq]];
+    $c = $f['classes'][$fq];
+    $as = ['methods' => '/\bfunction\s+&?\s*%s\s*\(/i', 'consts' => '/\bconst\s+(?:[?\w\\\\|]+\s+)?%s\s*=/'][$kind] ?? null; // a member named as a keyword: list, for, DEFAULT
+    if (isset($c[$kind][$member]) || $as !== null && preg_match(sprintf($as, $member), $f['code']) === 1 || $c['kind'] === 'enum' && ($kind === 'consts' ? preg_match('/\bcase\s+' . $member . '\b/', $f['code']) === 1
+        : in_array($member, ['cases', 'from', 'tryFrom'], true))) {
+        return true;
+    }
+    $from = [...($c['extends'] !== null ? [$c['extends']] : []), ...($kind === 'consts' ? $c['implements'] : [])];
+    $sure = $c['kind'] !== 'trait' && preg_match('/^\s+use\s+[\w\\\\]+(\s*,\s*[\w\\\\]+)*\s*[;{]/m', $f['code']) !== 1; // a trait's members
+    foreach ($from as $name) {
+        $up = resolve($f, $name);
+        $in = isset($known[$up]) ? has($parsed, $known, $up, $kind, $member) : null;
+        if ($in === true) {
+            return true;
+        }
+        $sure = $sure && $in === false;
+    }
+    return $sure ? false : null;
+}
+
 /** The arguments of the call whose '(' is at $open, split at depth 0. */
 function args(string $code, int $open): array {
     $depth = 0;
@@ -678,6 +705,18 @@ foreach ($parsed as $rel => $f) {
         $class = $kind !== 'string' && ($kind !== 'name' || str_contains($name, '\\')) && !in_array($name, ['string', 'int'], true); // an enum's type
         if ($class && str_starts_with($fq, NS) && !isset($known[$fq]) && !isset($spaces[$fq]) && !allowed($fq, $rules['foreign'])) {
             $add('missing', $rel, $line, "{$sName} names {$fq}, which no file declares");
+        }
+    }
+    // ... and a static method, property or constant that its own class doesn't have
+    foreach (matches(unquoted($f['code']), '/(?<![\w\\\\$>])((?:\\\\?\w+)(?:\\\\\w+)*)::(\$?)(\w+)\b(\s*\()?/') as [$g, $line]) {
+        [, $name, $var, $member] = $g;
+        $here = '';
+        foreach ($f['classes'] as $c => $info) {
+            $here = $info['line'] <= $line ? $c : $here;
+        }
+        $fq = in_array($name, ['self', 'static'], true) ? $here : resolve($f, $name);
+        if ($member !== 'class' && !($name === 'static' && isset($known[$fq])) && !($var !== '' && isset($g[4])) && isset($known[$fq]) && has($parsed, $known, $fq, $var !== '' ? 'props' : (isset($g[4]) ? 'methods' : 'consts'), $member) === false) {
+            $add('missing', $rel, $line, "{$sName} names " . short($fq) . "::{$var}{$member}, which isn't there");
         }
     }
     foreach ($f['strings'] as [$val, $line]) {
