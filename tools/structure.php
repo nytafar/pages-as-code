@@ -1,6 +1,6 @@
 <?php
 /**
- * The structure check, suite kit v2.6: every break of the suite's code rules in this plugin, against a baseline that may
+ * The structure check, suite kit v2.8: every break of the suite's code rules in this plugin, against a baseline that may
  * only shrink. Plain PHP, no WordPress, about a second. The commit hook runs it when tools/structure/rules.php exists.
  *
  *   php tools/structure.php                 list the breaks, compare with the baseline; exit 1 on a new one
@@ -16,7 +16,7 @@
  * Rules that always run: strict (a file without strict types), const-type (a class constant without a type), open-prop (a
  * public property anyone can write), long (a file over 600 lines), foreign (a class of another Kaupang plugin or the
  * theme named here), missing (a class of its own that no file declares, or a static member it doesn't have), sql ($wpdb outside sql_homes), error-log (error_log outside error_log_home), kit-copy (a copy of a kit
- * class, marked @kit, that was edited here and not in docs/kit/src).
+ * class or script, marked @kit, that was edited here and not in docs/kit/src).
  * Rules that run when their data is there: layer, front-call, hook, and the plugin's own under 'homes' and 'extra'.
  *
  * Grown from kaupang-subscriptions' and kaupang-accounts' tools/structure.php.
@@ -33,7 +33,7 @@ PHP_SAPI === 'cli' || exit;
  * "// @own" and "// @/own", with the plugin's namespace neutral. The same in every plugin that has the same copy.
  */
 function kitHash(string $src): string {
-    $src = preg_replace('/^.*@kit \w+ v\d+.*\R/m', '', $src);
+    $src = preg_replace('~^.*@kit [\w/]+ v\d+.*\R~m', '', $src);
     $src = preg_replace('#(// @own\b[^\n]*\n).*?([ \t]*// @/own)#s', '$1$2', $src);
     return substr(sha1(preg_replace('/\bKaupang\\\\\w+/', 'Kaupang\\X', $src)), 0, 8);
 }
@@ -429,7 +429,11 @@ function parse(string $rel, string $src): array {
             if ($ntx === ':' && $ptx !== '?' ) {
                 continue; // a named argument or a label
             }
-            $f['refs'][] = [$tx, $line, 'name'];
+            // After `new` and `instanceof`, in a catch and before a typed variable only a class can stand.
+            $typed = $id($nx) === T_VARIABLE && !in_array(strtolower($tx), ['self', 'parent', 'array', 'bool', 'callable', 'false', 'float', 'int', 'iterable', 'mixed', 'null', 'object', 'string', 'true'], true)
+                && !in_array(strtolower($ptx), ['global', 'echo', 'print', 'return', 'and', 'or', 'xor', 'as'], true);
+            $class_ = in_array($ptx, ['new', 'instanceof'], true) || $typed;
+            $f['refs'][] = [$tx, $line, $class_ && $tid === T_STRING && !in_array(strtolower($tx), ['self', 'parent'], true) ? 'type' : 'name'];
             continue;
         }
     }
@@ -597,7 +601,7 @@ $spaces = []; // every namespace of ours, so a `use` of one is not taken for a c
 foreach (files($root, $rules['scope']) as $rel) {
     $src = (string) file_get_contents($root . '/' . $rel);
     $parsed[$rel] = parse($rel, $src);
-    $parsed[$rel]['kit'] = preg_match('/@kit (\w+) v\d+ ([0-9a-f]{8})\b/', $src, $m) && kitHash($src) !== $m[2] ? $m[1] : '';
+    $parsed[$rel]['kit'] = preg_match('~@kit ([\w/]+) v\d+ ([0-9a-f]{8})\b~', $src, $m) && kitHash($src) !== $m[2] ? $m[1] : '';
     $parsed[$rel]['copy'] = $m !== [] && $parsed[$rel]['kit'] === '';
     foreach ($parsed[$rel]['classes'] as $fq => $info) {
         $known[$fq] = $rel;
@@ -778,6 +782,14 @@ foreach ($parsed as $rel => $f) {
         foreach ($fn($f, $sName) as [$line, $what]) {
             $add($rule, $rel, $line, $what);
         }
+    }
+}
+
+// ---- kit-copy, the scripts
+foreach (glob($root . '/src/kit/*.js') ?: [] as $file) {
+    $src = (string) file_get_contents($file);
+    if (preg_match('~@kit ([\w/]+) v\d+ ([0-9a-f]{8})\b~', $src, $m) && kitHash($src) !== $m[2]) {
+        $add('kit-copy', substr($file, strlen($root) + 1), 1, "{$m[1]} was edited here: change docs/kit/src/{$m[1]}.js and run docs/kit/copy.php");
     }
 }
 
