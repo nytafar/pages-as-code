@@ -13,6 +13,8 @@
  * Requires PHP: 8.5
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -22,7 +24,7 @@ define( 'PAC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PAC_PAGES_ROOT_DEFAULT', WP_CONTENT_DIR . '/pages' );
 
 // Classes load on first use (PAC_Foo_Bar => includes/class-pac-foo-bar.php): a storefront page that isn't
-// pac-managed includes this file only; push/pull/validate code loads only in WP-CLI.
+// pac-managed includes this file only; push/pull code loads only in WP-CLI.
 spl_autoload_register(
 	static function ( $class_name ) {
 		if ( 0 === strpos( $class_name, 'PAC_' ) ) {

@@ -28,7 +28,7 @@ status: draft
 |---|---|---|---|---|
 | `title` | yes | — | `post_title` | Always required. Push fails without it. |
 | `slug` | no | filename | `post_name` | Primary key. `about.html` becomes `about`. Must be unique across all page files. |
-| `status` | no | `draft` | `post_status` | `draft`, `publish`, `pending`, `private`, `future` |
+| `status` | no | the page's own; `draft` for a new page | `post_status` | `draft`, `publish`, `pending`, `private`, `future` |
 | `template` | no | default | `page_template` | Must exist in the active theme. Omit if unsure. |
 | `parent` | no | — | `post_parent` | Slug of parent page. Parent must exist before push. |
 | `css` | no | — | enqueued stylesheet | Path relative to `wp-content/`. Enqueued only on this page. e.g., `themes/myrvann/css/about.css` |

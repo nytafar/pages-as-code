@@ -81,13 +81,13 @@ Follow the principles in [styling.md](styling.md):
 
 ### 6. Validate
 
-Run the validation script before pushing:
+Ask what the push would do (it reads the front matter too):
 
 ```bash
-bash .claude/skills/pages-as-code/scripts/validate-page.sh wp-content/pages/about.html
+wp pac push about.html --dry-run
 ```
 
-Or check manually:
+And check:
 - Front matter has `---` delimiters and `title` field
 - Every `<!-- wp:name -->` has a matching `<!-- /wp:name -->`
 - No invented block names

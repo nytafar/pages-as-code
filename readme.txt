@@ -19,8 +19,8 @@ Pages as Code is a one-way file-to-WordPress workflow for developers and coding 
 - Write pages as `.html` files with YAML front matter (title, slug, type, status, template, parent, css, js, meta)
 - Push to WordPress with `wp pac push <file>` — pages or any post type registered via the `pac_post_types` filter
 - Pull from WordPress with `wp pac pull <slug>` or `wp pac pull <type>/<slug>` — revision tracking, subfolder targeting, collision protection
-- Validate block markup with `wp pac validate <file>` — structured JSON diagnostic reports
-- SHA-256 content hashing skips unchanged posts automatically
+- One decision before every push: write what differs, or refuse to write over an edit made in WordPress
+- `--dry-run` says what a push would do
 - Sibling CSS/JS asset resolution with three-tier fallback (front matter > sibling > shared directory)
 - Per-post CSS enqueued on frontend and block editor; JS enqueued frontend only
 - Parent page resolution by slug (page-only)
@@ -47,73 +47,64 @@ Pages as Code requires WP-CLI 2.0 or later.
 
 = CLI reference =
 
-    wp pac push <file> [--post-type=<slug>] [--force] [--format=<format>] [--user=<id>]
+    wp pac push <file> [--post-type=<slug>] [--dry-run] [--force] [--format=<format>] [--user=<id>]
     wp pac pull <slug> [--post-type=<slug>] [--dir=<dir>] [--force] [--revision-suffix] [--format=<format>] [--user=<id>]
-    wp pac validate <file> [--strict] [--user=<id>]
     wp pac hash <slug> [--post-type=<slug>] [--user=<id>]
 
 | Command | Description |
 |---------|-------------|
 | `wp pac push <file>` | Push a file to WordPress as a post |
 | `wp pac pull <slug>` | Pull a WordPress post to a local file. Accepts `<type>/<slug>` shorthand |
-| `wp pac validate <file>` | Validate block markup and return a JSON diagnostic report |
 | `wp pac hash <slug>` | Print a post's content hash, the value `expect_hash:` takes. Accepts `<type>/<slug>` shorthand |
 
 | Argument | Description |
 |----------|-------------|
-| `<file>` | Path relative to the pages root (push, validate) |
+| `<file>` | Path relative to the pages root (push) |
 | `<slug>` | Post slug, or `<type>/<slug>` shorthand (pull) |
 | `--post-type` | Post type slug. Wins over front-matter `type:` and over the path-style shorthand. Defaults to `page`. |
 | `--format` | `human` (default) or `json` |
 | `--dir` | Subdirectory to write pulled file into. Overrides per-type default. (pull only) |
-| `--force` | push: overwrite a post changed since its baseline (its changes are lost); `PAC_FORCE=1` in the environment does the same. pull: overwrite an existing file |
+| `--force` | push: write over what was changed in WordPress (the changes are lost); `PAC_FORCE=1` in the environment does the same. pull: overwrite an existing file |
 | `--revision-suffix` | Append revision ID to filename, e.g. `about.r123.html` (pull only) |
-| `--strict` | Treat warnings as fatal for exit code (validate only) |
+| `--dry-run` | Say what the push would do and write nothing (push only) |
 | `--user` | WordPress user ID with the post type's required capability |
 
 = Push behavior =
 
-| Scenario | Action | Output |
+A push writes what differs between the file and the post, and nothing else. The answer comes from one place, `PAC_Decision`:
+
+| The file and the post | Action | Output |
 |----------|--------|--------|
-| Post doesn't exist | `wp_insert_post()` | `Created page "About" (ID 42, slug: about).` |
-| Post exists, file unchanged | Skip (no-op) | `Page "About" unchanged, skipping.` |
-| Post exists, file changed, post holds its baseline | `wp_update_post()` + revision | `Updated page "About" (ID 42, slug: about).` |
-| Post exists, file changed, post changed since its baseline | Refused, nothing written (exit 1) | `Error: Refused: page "about" (ID 42) was changed after pac last pushed it, …` |
+| The post doesn't exist | Made, as a draft unless the file has `status:` | `Created page "About" (ID 42, slug: about).` |
+| They say the same | Nothing | `Page "About" unchanged, skipping.` |
+| They differ, and nobody changed that part of the post since the last push | The differences are written | `Updated page "About" (ID 42, slug: about): title, meta seo_title.` |
+| The push would write over something changed in WordPress | Refused, nothing written (exit 1) | `Error: Refused: page "about" (ID 42) was changed in WordPress after pac last pushed it (content), …` |
+
+`--dry-run` says which of these it would be and writes nothing. The output substitutes the actual post type. Lookup is
+`(slug, post_type)`, so the same slug can exist under different post types without collision.
+
+**What a file leaves out.** Without `status:` a page keeps the status it has. A `meta:` key, `template:` or `parent:` taken out
+of the file is removed from the post if pac put it there and nobody changed it since; one set in WordPress stays.
 
 = Push guard =
 
-`wp pac push` never overwrites a post that changed after its baseline unless told to. It holds for whoever runs it (an agent, a person or a script). The post's current `post_content` is hashed (SHA-256) and the push goes through when the hash equals one of these:
+`wp pac push` never writes over what somebody changed in WordPress unless told to. It holds for whoever runs it (an agent, a
+person or a script), also when the file itself is the same as last time. pac keeps what it wrote at the last push: the hash of
+the content (`_pac_content_hash`), and the title, status, parent, template and fields the file named (`_pac_written`). A part the
+push would change must still be what pac wrote.
 
-1. the file's `expect_hash:`, which `wp pac pull` writes and which records the content the file was made from, or
-2. `_pac_content_hash`, the content pac itself last saved to that post.
+A file made from the content as it is now has seen the edits, and goes through: its `expect_hash:` line, which `wp pac pull`
+writes, equals the hash of the post's content. A post pac never pushed (an existing page the file replaces) goes through only
+that way. Record the hash with `wp pac hash <slug>` when you have seen the content that will be replaced.
 
-A post pushed before 1.11.0 has no `_pac_content_hash` yet. It goes through when no revision is newer than its `_pac_last_push_gmt`. A post pac never pushed (an existing page the file replaces) goes through only with a matching `expect_hash:`. Record it with `wp pac hash <slug>` when you have seen the content that will be replaced.
+A refusal writes nothing: no revision and no meta. The error code is `pac_post_changed`, `pac_expect_hash_mismatch` or
+`pac_unmanaged_post`, and it is in the `code` field with `--format=json`. To keep the edits, pull them (`wp pac pull <slug>
+--revision-suffix` writes a copy beside your file), bring them and the copy's `expect_hash:` line into your file, then push. To
+discard them on purpose, pass `--force`: it puts the file back. Through `gp wp`, use `--force`: `sudo` drops a `PAC_FORCE=1` prefix.
 
-A refusal writes nothing: no revision and no meta. The error code is `pac_post_changed`, `pac_expect_hash_mismatch` or `pac_unmanaged_post`, and it is in the `code` field with `--format=json`. To keep the edits, pull them (`wp pac pull <slug> --revision-suffix` writes a copy beside your file), bring them and the copy's `expect_hash:` line into your file, then push. To discard them on purpose, pass `--force`. Through `gp wp`, use `--force`: `sudo` drops a `PAC_FORCE=1` prefix.
-
-The guard compares `post_content` only. A title, status or meta change made in wp-admin is not detected.
-
-The output substitutes the actual post type — `Created product "…"`, `Updated attribute_page "…"`, etc. Lookup is `(slug, post_type)`, so the same slug can exist under different post types without collision.
-
-= Validate block markup =
-
-    # Validate a page file — always outputs JSON
-    wp pac validate about.html --user=1
-
-    # Strict mode — warnings also cause exit code 1
-    wp pac validate about.html --user=1 --strict
-
-    # Filter issues with jq
-    wp pac validate about.html --user=1 | jq '.issues[] | {path, blockName, rule, message}'
-
-The validator checks for:
-- Bare HTML outside block comments (silently lost in the editor)
-- Invalid nesting (e.g. `core/button` outside `core/buttons`)
-- Missing wrapper elements and classes (e.g. image without `wp-block-image`)
-- Heading level attribute vs HTML tag mismatches
-- Unknown/unsupported block types (warning, not fatal)
-
-Exit codes: `0` = ok, `1` = fatal issues (or warnings with `--strict`).
+Posts from older versions: one last pushed before 1.12.0 has no `_pac_written`, so a title or field changed in WordPress is noticed
+only when the file is the one pac pushed. One last pushed before 1.11.0 has no `_pac_content_hash` either, and its content counts as
+changed when a revision is newer than its `_pac_last_push_gmt`. The next push records both.
 
 = Pull a post from WordPress =
 
@@ -164,15 +155,15 @@ Pages use `.html` files with YAML front matter at the top (delimited by `---`). 
 
 = Does it support posts or custom post types? =
 
-Yes. As of 1.8.0, themes and plugins can register additional post types via the `pac_post_types` filter — see [Custom post types](#custom-post-types). Each entry can override the default landing directory and required capability. `page` is always implicitly registered. The post type for a file is declared in the `type:` front-matter field or via the `--post-type=<slug>` CLI flag. Scope is currently `title` / `slug` / `status` / `excerpt` / `post_content`; CPT-specific fields like product price, SKU, and taxonomies stay in WP admin.
+Yes. As of 1.8.0, themes and plugins can register additional post types via the `pac_post_types` filter — see [Custom post types](#custom-post-types). Each entry can override the default landing directory and required capability. `page` is always implicitly registered. The post type for a file is declared in the `type:` front-matter field or via the `--post-type=<slug>` CLI flag. Scope is currently `title` / `slug` / `status` / `meta:` / `post_content`; CPT-specific fields like product price, SKU, and taxonomies stay in WP admin.
 
 = What happens if I edit a page in WordPress after pushing? =
 
-The next `wp pac push` for that file is refused, and nothing is written (see [Push guard](#push-guard)). Run `wp pac pull <slug>` to bring the edits into a file, then push. `--force` overwrites the edits deliberately.
+A `wp pac push` that would write over the edit is refused, and nothing is written (see [Push guard](#push-guard)). Run `wp pac pull <slug>` to bring the edits into a file, then push. `--force` overwrites the edits deliberately.
 
 = How does the skip-if-unchanged behavior work? =
 
-Pages as Code computes a SHA-256 hash of the file content and stores it as post meta (`_pac_hash`). On subsequent pushes, if the hash matches, the push is skipped. This avoids unnecessary database writes.
+The file is compared with the post as it is, each value as WordPress would save it. Where they say the same, nothing is written: no revision, no meta.
 
 = What YAML front matter fields are supported? =
 

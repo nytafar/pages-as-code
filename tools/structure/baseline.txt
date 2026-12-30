@@ -1,25 +1,2 @@
-long	includes/class-pac-validator.php:1	over 600 lines
-open-prop	includes/class-pac-file.php:15	PAC_File::$slug can be written from anywhere
-open-prop	includes/class-pac-file.php:18	PAC_File::$post_type can be written from anywhere
-open-prop	includes/class-pac-file.php:21	PAC_File::$title can be written from anywhere
-open-prop	includes/class-pac-file.php:24	PAC_File::$status can be written from anywhere
-open-prop	includes/class-pac-file.php:27	PAC_File::$template can be written from anywhere
-open-prop	includes/class-pac-file.php:30	PAC_File::$parent can be written from anywhere
-open-prop	includes/class-pac-file.php:33	PAC_File::$meta can be written from anywhere
-open-prop	includes/class-pac-file.php:36	PAC_File::$expect_hash can be written from anywhere
-open-prop	includes/class-pac-file.php:39	PAC_File::$body can be written from anywhere
-open-prop	includes/class-pac-file.php:42	PAC_File::$hash can be written from anywhere
-open-prop	includes/class-pac-file.php:45	PAC_File::$relative_path can be written from anywhere
-open-prop	includes/class-pac-file.php:48	PAC_File::$css_path can be written from anywhere
-open-prop	includes/class-pac-file.php:51	PAC_File::$js_path can be written from anywhere
-open-prop	includes/class-pac-file.php:54	PAC_File::$css_hash can be written from anywhere
-open-prop	includes/class-pac-file.php:57	PAC_File::$js_hash can be written from anywhere
-strict	includes/class-pac-asset-path.php:1	no strict types
-strict	includes/class-pac-assets.php:1	no strict types
-strict	includes/class-pac-cli.php:1	no strict types
-strict	includes/class-pac-file.php:1	no strict types
-strict	includes/class-pac-puller.php:1	no strict types
-strict	includes/class-pac-pusher.php:1	no strict types
-strict	includes/class-pac-serializer.php:1	no strict types
-strict	includes/class-pac-validator.php:1	no strict types
-strict	pages-as-code.php:1	no strict types
+open-prop	includes/class-pac-file.php:19	PAC_File::$post_type can be written from anywhere
+open-prop	includes/class-pac-file.php:35	PAC_File::$expect_hash can be written from anywhere

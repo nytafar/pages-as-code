@@ -5,18 +5,20 @@
  * @package Pages_as_Code
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class PAC_CLI {
+final class PAC_CLI {
 
 	/**
 	 * Push a file to WordPress.
 	 *
-	 * An existing post is overwritten only while its content equals its baseline: what pac last pushed, or the
-	 * file's `expect_hash:` (written by `wp pac pull`). A post changed since then, or one pac never pushed, is
-	 * refused and nothing is written.
+	 * Writes what differs between the file and the post. A push that would write over something changed in
+	 * WordPress since pac's last push, or over a post pac never pushed, is refused and writes nothing, unless the
+	 * file's `expect_hash:` (written by `wp pac pull`) shows that it was made from the content as it is now.
 	 *
 	 * ## OPTIONS
 	 *
@@ -28,8 +30,11 @@ class PAC_CLI {
 	 * both are present. Defaults to `page` when neither is set.
 	 *
 	 * [--force]
-	 * : Overwrite even when the post changed since its baseline; the changes are lost. `PAC_FORCE=1` in the
-	 * environment does the same.
+	 * : Write over what was changed in WordPress; the changes are lost. `PAC_FORCE=1` in the environment does the
+	 * same.
+	 *
+	 * [--dry-run]
+	 * : Say what the push would do, and write nothing.
 	 *
 	 * [--format=<format>]
 	 * : Output format.
@@ -45,6 +50,7 @@ class PAC_CLI {
 	 *     wp pac push about.html
 	 *     wp pac push products/cacao-200g.html
 	 *     wp pac push some/random/path/cacao.html --post-type=product
+	 *     wp pac push about.html --dry-run
 	 *     wp pac push about.html --format=json
 	 *
 	 * @when after_wp_load
@@ -80,84 +86,14 @@ class PAC_CLI {
 
 		// Push to WordPress.
 		$force  = (bool) WP_CLI\Utils\get_flag_value( $assoc_args, 'force', false ) || '1' === getenv( 'PAC_FORCE' );
-		$result = PAC_Pusher::push( $file, array( 'force' => $force ) );
+		$dry    = (bool) WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false );
+		$result = PAC_Pusher::push( $file, array( 'force' => $force, 'dry_run' => $dry ) );
 		if ( is_wp_error( $result ) ) {
 			$this->output_error( $result->get_error_message(), $relative_path, $format, $result->get_error_code() );
 			return;
 		}
 
-		$this->output_result( $result, $format );
-	}
-
-	/**
-	 * Validate block markup in a file.
-	 *
-	 * ## OPTIONS
-	 *
-	 * <file>
-	 * : File path relative to the pages root.
-	 *
-	 * [--strict]
-	 * : Treat warnings as fatal for exit code.
-	 *
-	 * ## EXAMPLES
-	 *
-	 *     wp pac validate rite.html
-	 *     wp pac validate products/cacao-200g.html --strict
-	 *
-	 * @when after_wp_load
-	 *
-	 * @param array $args       Positional arguments.
-	 * @param array $assoc_args Associative arguments.
-	 */
-	public function validate( $args, $assoc_args ) {
-		$relative_path = $args[0];
-		$strict        = WP_CLI\Utils\get_flag_value( $assoc_args, 'strict', false );
-
-		// Parse the file (reuses PAC_File for path resolution and front matter extraction).
-		$file = PAC_File::parse( $relative_path );
-		if ( is_wp_error( $file ) ) {
-			WP_CLI::line(
-				wp_json_encode( array(
-					'ok'      => false,
-					'source'  => $relative_path,
-					'summary' => array(
-						'blocks'  => 0,
-						'fatal'   => 1,
-						'warning' => 0,
-						'info'    => 0,
-					),
-					'issues'  => array(
-						array(
-							'severity'        => 'fatal',
-							'path'            => '',
-							'blockName'       => null,
-							'rule'            => 'file_error',
-							'message'         => $file->get_error_message(),
-							'expected'        => null,
-							'actual'          => null,
-							'autoFixable'     => false,
-							'suggestedRepair' => null,
-						),
-					),
-				), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE )
-			);
-			WP_CLI::halt( 1 );
-			return;
-		}
-
-		// Run validation on the block body.
-		$report           = PAC_Validator::validate_document( $file->body );
-		$report['source'] = $relative_path;
-
-		WP_CLI::line( wp_json_encode( $report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) );
-
-		// Exit code: 1 if fatal issues, or if --strict and warnings exist.
-		if ( $report['summary']['fatal'] > 0 ) {
-			WP_CLI::halt( 1 );
-		} elseif ( $strict && $report['summary']['warning'] > 0 ) {
-			WP_CLI::halt( 1 );
-		}
+		$this->output_result( $result, $format, $dry );
 	}
 
 	/**
@@ -210,12 +146,7 @@ class PAC_CLI {
 		$format    = WP_CLI\Utils\get_flag_value( $assoc_args, 'format', 'human' );
 		$flag_type = WP_CLI\Utils\get_flag_value( $assoc_args, 'post-type', null );
 
-		// Path-style shorthand: `<type>/<slug>` — only when no explicit flag.
-		$shorthand_type = null;
-		$slug           = $raw_slug;
-		if ( null === $flag_type && false !== strpos( $raw_slug, '/' ) ) {
-			list( $shorthand_type, $slug ) = explode( '/', $raw_slug, 2 );
-		}
+		list( $shorthand_type, $slug ) = self::type_and_slug( $raw_slug, $flag_type );
 
 		// Resolve final post type: flag > shorthand > 'page'.
 		$post_type = pac_resolve_post_type( $shorthand_type, $flag_type );
@@ -283,12 +214,8 @@ class PAC_CLI {
 	 * @param array $assoc_args Associative arguments.
 	 */
 	public function hash( $args, $assoc_args ) {
-		$flag_type      = WP_CLI\Utils\get_flag_value( $assoc_args, 'post-type', null );
-		$shorthand_type = null;
-		$slug           = $args[0];
-		if ( null === $flag_type && false !== strpos( $slug, '/' ) ) {
-			list( $shorthand_type, $slug ) = explode( '/', $slug, 2 );
-		}
+		$flag_type = WP_CLI\Utils\get_flag_value( $assoc_args, 'post-type', null );
+		list( $shorthand_type, $slug ) = self::type_and_slug( $args[0], $flag_type );
 
 		$post_type = pac_resolve_post_type( $shorthand_type, $flag_type );
 		if ( is_wp_error( $post_type ) ) {
@@ -309,54 +236,37 @@ class PAC_CLI {
 	}
 
 	/**
+	 * `product/cacao-200g` as its type and slug. Without a type, or with the flag set, all of it is the slug.
+	 *
+	 * @return array{0: ?string, 1: string}
+	 */
+	private static function type_and_slug( string $name, ?string $flag ): array {
+		return null === $flag && str_contains( $name, '/' ) ? explode( '/', $name, 2 ) : array( null, $name );
+	}
+
+	/**
 	 * Output a successful result.
 	 *
 	 * @param array  $result Push result.
 	 * @param string $format Output format.
+	 * @param bool   $dry    Nothing was written.
 	 */
-	private function output_result( $result, $format ) {
+	private function output_result( $result, $format, $dry ) {
 		if ( 'json' === $format ) {
 			WP_CLI::line( wp_json_encode( $result ) );
 			return;
 		}
 
-		$post_type = isset( $result['post_type'] ) ? $result['post_type'] : 'page';
-
-		switch ( $result['status'] ) {
-			case 'created':
-				WP_CLI::success(
-					sprintf(
-						'Created %s "%s" (ID %d, slug: %s).',
-						$post_type,
-						$result['title'],
-						$result['id'],
-						$result['slug']
-					)
-				);
-				break;
-
-			case 'updated':
-				WP_CLI::success(
-					sprintf(
-						'Updated %s "%s" (ID %d, slug: %s).',
-						$post_type,
-						$result['title'],
-						$result['id'],
-						$result['slug']
-					)
-				);
-				break;
-
-			case 'unchanged':
-				WP_CLI::success(
-					sprintf(
-						'%s "%s" unchanged, skipping.',
-						ucfirst( $post_type ),
-						$result['title']
-					)
-				);
-				break;
-		}
+		$changed = $result['changed'] ? ': ' . implode( ', ', $result['changed'] ) : '';
+		$name    = sprintf( '%s "%s"', $result['post_type'], $result['title'] );
+		$where   = sprintf( '(ID %d, slug: %s)', $result['id'], $result['slug'] );
+		WP_CLI::success(
+			match ( $result['status'] ) {
+				'created' => $dry ? "Would create $name (slug: {$result['slug']})." : "Created $name $where.",
+				'updated' => ( $dry ? 'Would update' : 'Updated' ) . " $name $where$changed.",
+				default   => ucfirst( $name ) . ' unchanged, skipping.',
+			}
+		);
 
 		// Report resolved assets.
 		if ( ! empty( $result['css'] ) ) {

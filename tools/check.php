@@ -5,7 +5,7 @@
  *   gp wp <site> eval-file wp-content/plugins/pages-as-code/tools/check.php
  *
  * Proves: boot includes only the main file (+ PAC_CLI under WP-CLI); every class autoloads; page CSS/JS is enqueued
- * on managed posts only; editor CSS only in editors of registered post types; validate still runs.
+ * on managed posts only; editor CSS only in editors of registered post types. Runs tools/check-decision.php too.
  */
 
 PHP_SAPI === 'cli' || exit;
@@ -32,13 +32,16 @@ array() === $extra || $fail( 'loaded at boot: ' . implode( ', ', $extra ) );
 $ok( 'boot includes only the bootstrap (+ PAC_CLI under WP-CLI)' );
 
 // 2. CLI command registered, all classes resolve through the autoloader.
-WP_CLI::get_runner()->find_command_to_run( array( 'pac', 'validate' ) ) || $fail( 'wp pac validate not registered' );
-foreach ( array( 'PAC_Asset_Path', 'PAC_File', 'PAC_Pusher', 'PAC_Validator', 'PAC_Serializer', 'PAC_Puller', 'PAC_CLI' ) as $c ) {
+WP_CLI::get_runner()->find_command_to_run( array( 'pac', 'push' ) ) || $fail( 'wp pac push not registered' );
+foreach ( array( 'PAC_Asset_Path', 'PAC_File', 'PAC_Pusher', 'PAC_Decision', 'PAC_Wanted', 'PAC_Standing', 'PAC_Serializer', 'PAC_Puller', 'PAC_CLI' ) as $c ) {
 	class_exists( $c ) || $fail( "class {$c} does not autoload" );
 }
-$report = PAC_Validator::validate_document( "<!-- wp:paragraph -->\n<p>Hei</p>\n<!-- /wp:paragraph -->" );
-! empty( $report['ok'] ) || $fail( 'validate_document rejected a plain paragraph' );
-$ok( 'wp pac registered, classes autoload, validator runs' );
+$ok( 'wp pac registered, classes autoload' );
+
+// The decision before a push and the file format: tables, no WordPress.
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/check-decision.php' ) . ' 2>&1', $table, $code );
+0 === $code || $fail( "tools/check-decision.php:\n" . implode( "\n", $table ) );
+$ok( 'tools/check-decision.php: ' . end( $table ) );
 
 // 3. Frontend: run only pac's wp_enqueue_scripts callbacks against a managed and an unmanaged post.
 $managed = get_posts( array( 'post_type' => array_keys( pac_post_types() ), 'post_status' => 'publish', 'numberposts' => 1, 'meta_key' => '_pac_css', 'meta_query' => array( array( 'key' => '_pac_managed', 'value' => '1' ) ), 'fields' => 'ids' ) ); // phpcs:ignore WordPress.DB.SlowDBQuery

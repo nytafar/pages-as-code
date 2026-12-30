@@ -1,89 +1,101 @@
 <?php
 /**
- * PAC_Serializer — Convert page data into .html files with YAML front matter.
+ * PAC_Serializer — The file format, both ways: front matter (a small part of YAML) and the body of block markup.
+ *
+ * What serialize() writes, read() reads back as the same text.
  *
  * @package Pages_as_Code
  */
+
+declare(strict_types=1);
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class PAC_Serializer {
+final class PAC_Serializer {
+
+	private const array ESCAPES = array( '\\' => '\\\\', '"' => '\\"', "\n" => '\\n' );
 
 	/**
-	 * Serialize page data into a complete file string (front matter + body).
+	 * A file: front matter between `---` lines, then the body.
 	 *
-	 * @param array  $fields Associative array of front matter fields.
-	 * @param string $body   Block markup body.
-	 * @return string Complete file content with --- delimiters.
+	 * @param array  $fields Front matter in order; a value that is an array is a map one level deep (`meta:`).
+	 * @param string $body   Block markup.
 	 */
-	public static function serialize( $fields, $body ) {
-		$lines = self::yaml_lines( $fields );
-		$yaml  = implode( "\n", $lines );
-		$body  = ltrim( $body );
-
-		return "---\n" . $yaml . "\n---\n" . $body . "\n";
-	}
-
-	/**
-	 * Convert an associative array into YAML lines.
-	 *
-	 * Handles one level of nesting (for the meta map).
-	 * Field order is preserved from the input array.
-	 *
-	 * @param array $fields Key-value pairs.
-	 * @return array Lines of YAML text.
-	 */
-	private static function yaml_lines( $fields ) {
+	public static function serialize( $fields, $body ): string {
 		$lines = array();
-
 		foreach ( $fields as $key => $value ) {
-			if ( is_array( $value ) ) {
-				// Nested map (e.g. meta).
-				$lines[] = $key . ':';
-				foreach ( $value as $sub_key => $sub_value ) {
-					$lines[] = '  ' . $sub_key . ': ' . self::format_value( $sub_value );
-				}
-			} else {
-				$lines[] = $key . ': ' . self::format_value( $value );
+			if ( ! is_array( $value ) ) {
+				$lines[] = $key . ': ' . self::write_value( $value );
+				continue;
+			}
+			$lines[] = $key . ':';
+			foreach ( $value as $sub_key => $sub_value ) {
+				$lines[] = '  ' . $sub_key . ': ' . self::write_value( $sub_value );
 			}
 		}
-
-		return $lines;
+		return "---\n" . implode( "\n", $lines ) . "\n---\n" . trim( (string) $body ) . "\n";
 	}
 
 	/**
-	 * Format a scalar value for YAML output.
+	 * The two parts of a file.
 	 *
-	 * Quotes strings that contain colons, quotes, or other special chars.
-	 * Leaves integers and booleans bare.
-	 *
-	 * @param mixed $value Scalar value.
-	 * @return string Formatted value.
+	 * @return array{fields: array<string,mixed>, body: string}|string What it holds, or why it can't be read.
 	 */
-	private static function format_value( $value ) {
+	public static function read( string $raw ): array|string {
+		if ( ! preg_match( '/\A---\r?\n(.*?)\r?\n---\r?\n(.*)\z/s', $raw, $parts ) ) {
+			return 'File does not contain valid front matter delimiters.';
+		}
+		$fields = array();
+		$map    = null;
+		foreach ( preg_split( '/\r?\n/', $parts[1] ) as $line ) {
+			$text = ltrim( $line );
+			if ( '' === $text || '#' === $text[0] ) {
+				continue;
+			}
+			if ( null !== $map && strlen( $line ) - strlen( $text ) >= 2 ) {
+				if ( preg_match( '/^(\w[\w-]*):\s*(.+)$/', $text, $m ) ) {
+					$fields[ $map ][ $m[1] ] = self::read_value( trim( $m[2] ) );
+				}
+				continue;
+			}
+			$map = null;
+			if ( preg_match( '/^(\w[\w-]*):\s*$/', $text, $m ) ) {
+				$map            = $m[1];
+				$fields[ $map ] = array();
+			} elseif ( preg_match( '/^(\w[\w-]*):\s+(.+)$/', $text, $m ) ) {
+				$fields[ $m[1] ] = self::read_value( trim( $m[2] ) );
+			} else {
+				return sprintf( 'Unparseable YAML line: %s', $line );
+			}
+		}
+		return array( 'fields' => $fields, 'body' => ltrim( $parts[2] ) );
+	}
+
+	/** Quoted wherever the bare text would be read as something else: a sign of YAML's, a yes or no, another number (`007`). */
+	private static function write_value( mixed $value ): string {
 		if ( is_bool( $value ) ) {
 			return $value ? 'true' : 'false';
 		}
-
-		if ( is_int( $value ) ) {
-			return (string) $value;
-		}
-
 		$value = (string) $value;
+		$bare  = '' !== $value && trim( $value ) === $value
+			&& ! preg_match( '/[:{}\[\]&*?|>!%@`#,\n\r]|^["\'-]/', $value )
+			&& ! in_array( strtolower( $value ), array( 'true', 'false', 'null', 'yes', 'no' ), true )
+			&& ( ! ctype_digit( $value ) || (string) (int) $value === $value );
+		return $bare || preg_match( '/^-[1-9]\d{0,17}\z/', $value ) ? $value : '"' . strtr( str_replace( "\r", '', $value ), self::ESCAPES ) . '"';
+	}
 
-		// Quote if the value contains characters that could confuse the YAML parser.
-		if ( preg_match( '/[:{}\[\]&*?|>!%@`#,]/', $value ) || '' === $value ) {
-			return '"' . str_replace( '"', '\\"', $value ) . '"';
+	private static function read_value( string $value ): string|int|bool {
+		if ( strlen( $value ) > 1 && $value[0] === $value[-1] && in_array( $value[0], array( '"', "'" ), true ) ) {
+			$inside = substr( $value, 1, -1 );
+			return '"' === $value[0] ? strtr( $inside, array_flip( self::ESCAPES ) ) : $inside;
 		}
-
-		// Quote if it looks like a boolean or number but should stay a string.
-		$lower = strtolower( $value );
-		if ( in_array( $lower, array( 'true', 'false', 'null', 'yes', 'no' ), true ) ) {
-			return '"' . $value . '"';
-		}
-
-		return $value;
+		return match ( true ) {
+			'true' === strtolower( $value )  => true,
+			'false' === strtolower( $value ) => false,
+			(string) (int) $value === $value => (int) $value,
+			default                          => $value,
+		};
 	}
 }

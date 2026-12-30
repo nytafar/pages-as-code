@@ -9,11 +9,30 @@
  * @package Pages_as_Code
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class PAC_Asset_Path {
+final class PAC_Asset_Path {
+
+	/**
+	 * Whether a path is under a folder: links and `..` followed, and what isn't made yet judged by the nearest folder that is.
+	 *
+	 * @param string $path Absolute path, there or not.
+	 * @param string $root Absolute path of a folder.
+	 */
+	public static function inside( string $path, string $root ): bool {
+		$root = realpath( $root );
+		$rest = array();
+		while ( false === ( $real = realpath( $path ) ) && dirname( $path ) !== $path ) {
+			$rest[] = basename( $path );
+			$path   = dirname( $path );
+		}
+		return false !== $root && false !== $real && array() === array_intersect( $rest, array( '..', '.' ) )
+			&& ( $real === $root || str_starts_with( $real, $root . '/' ) );
+	}
 
 	/**
 	 * Convert any path (absolute or relative) to wp-content-relative.

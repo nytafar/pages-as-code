@@ -145,6 +145,47 @@ $write( 'u.html', $slug_u, $para( 'New text' ), "expect_hash: sha256:{$right}\n"
 $expect_status( $push( 'u.html' ), 'updated', 'unmanaged post, right expect_hash' );
 '1' === get_post_meta( $uid, '_pac_managed', true ) || $fail( 'accepted push did not mark the post managed' );
 
+// 6b. The same file again after an edit is refused, not called unchanged; --force puts the file back (#8, P1).
+$editor_edit( $uid, 'Edited, file not touched' );
+$expect_refusal( 'u.html', $uid, 'pac_post_changed', 'same file after an editor edit' );
+$expect_status( $push( 'u.html', true ), 'updated', 'same file, --force' );
+false !== strpos( get_post( $uid )->post_content, 'New text' ) || $fail( '--force with an unchanged file did not put it back' );
+$before = $state( $uid );
+$expect_status( $push( 'u.html' ), 'unchanged', 'same file, nothing edited' );
+$before === $state( $uid ) || $fail( 'an unchanged push wrote something' );
+file_put_contents( "{$root}/u.css", 'p{}' );
+$ok( 'a stylesheet outside wp-content is not taken: ' . $expect_status( $push( 'u.html' ), 'unchanged', 'stylesheet beside it' )['status'] );
+
+// 6c. Taken out of the file: pac's own field goes, another's stays, the status stays (#8, P3 and P4).
+update_post_meta( $uid, 'pac_guard_theirs', 'keep' );
+$write( 'u.html', $slug_u, $para( 'New text' ), "meta:\n  pac_guard_a: 'one'\n  pac_guard_b: \"back\\\\slash\"\n" );
+$r = $expect_status( $push( 'u.html' ), 'updated', 'two fields added' );
+array( 'meta pac_guard_a', 'meta pac_guard_b' ) === $r['changed'] || $fail( 'changed says: ' . implode( ', ', $r['changed'] ) );
+'back\\slash' === get_post_meta( $uid, 'pac_guard_b', true ) || $fail( 'a backslash in a field was lost: ' . get_post_meta( $uid, 'pac_guard_b', true ) );
+file_put_contents( "{$root}/u.html", "---\ntitle: 'Kakao: \"rå\", & ren'\nslug: {$slug_u}\nmeta:\n  pac_guard_a: 'one'\n---\n" . $para( 'New text' ) . "\n" );
+$before = $state( $uid );
+$dry    = PAC_Pusher::push( PAC_File::parse( 'u.html' ), array( 'dry_run' => true ) );
+array( 'updated', array( 'title', '-meta pac_guard_b' ) ) === array( $dry['status'], $dry['changed'] ) || $fail( 'dry run says: ' . wp_json_encode( $dry ) );
+$before === $state( $uid ) || $fail( 'the dry run wrote something' );
+$expect_status( $push( 'u.html' ), 'updated', 'a field and the status taken out' );
+metadata_exists( 'post', $uid, 'pac_guard_b' ) && $fail( 'the field taken out of the file is still on the post' );
+'keep' === get_post_meta( $uid, 'pac_guard_theirs', true ) || $fail( 'a field pac never wrote was removed' );
+'private' === get_post_status( $uid ) || $fail( 'a file without status: changed the status to ' . get_post_status( $uid ) );
+
+// 6d. A title with quotes and a colon survives pull and push, over and over (#8, P2).
+for ( $i = 0; $i < 3; $i++ ) {
+	$pulled = PAC_Puller::pull( $slug_u, 'page', array( 'force' => true ) );
+	$file   = PAC_File::parse( $pulled['file'] );
+	get_post( $uid )->post_title === $file->title || $fail( "round {$i}: the pulled title reads {$file->title}" );
+	$expect_status( PAC_Pusher::push( $file ), 'unchanged', "pull and push, round {$i}" );
+}
+$file = PAC_File::parse( '../' . basename( $root ) . '-x/../../etc/hostname' );
+is_wp_error( $file ) && 'pac_path_traversal' === $file->get_error_code() || $fail( 'a path outside the root was read' );
+$write( 'word.html', $slug_u, $para( 'x' ) );
+file_put_contents( "{$root}/word.html", str_replace( 'status: private', 'status: pubilsh', file_get_contents( "{$root}/word.html" ) ) );
+is_wp_error( PAC_File::parse( 'word.html' ) ) || $fail( 'a status WordPress does not know was accepted' );
+$ok( 'a path outside the root and an unknown status are refused' );
+
 // 7. A malformed expect_hash is a parse error, not a silent pass.
 $write( 'bad.html', $slug_u, $para( 'x' ), "expect_hash: abc\n" );
 is_wp_error( PAC_File::parse( 'bad.html' ) ) || $fail( 'malformed expect_hash parsed' );

@@ -4,8 +4,25 @@ All notable changes to Pages as Code will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `wp pac push --dry-run` says what a push would do and writes nothing. The JSON answer has `changed`: what was written.
+
 ### Changed
 - Requires PHP 8.5. Every class constant has its type.
+- **A push compares the file with the post, not with the last file** (#8). Only what differs is written, and the answer names it.
+- **A file without `status:` leaves the page's status alone.** It took a published page down to a draft. A new page still becomes a draft.
+- A `meta:` key, `template:` or `parent:` taken out of the file is removed from the post, if pac put it there and nobody changed it since. It stayed for good before. A parent set in WordPress is no longer reset by a file that names none.
+- The push guard covers the title, status, parent, template and fields too (new meta `_pac_written`), and the refusal names what was changed.
+- A `status:` WordPress doesn't know is a front matter error.
+
+### Fixed
+- A page edited in WordPress and pushed again from an unchanged file was called "unchanged", also with `--force`. It is refused now, and `--force` puts the file back.
+- A stylesheet or script added beside an unchanged page is picked up.
+- A title with both a quote and a colon gained a backslash for every pull and push, and `007` came back as `7`. A backslash in a `meta:` value was lost.
+- Every pull and push added an empty line at the end of the page.
+
+### Removed
+- `wp pac validate`, `PAC_Validator` and the skill's `validate-page.sh`: a hand-kept list that called valid pages broken. The block editor itself is the judge.
 
 ## [1.11.0] - 2026-11-26
 

@@ -36,15 +36,13 @@ wp post list --post_type=page --meta_key=_pac_managed --fields=ID,post_title,pos
 
 ## Push behavior
 
-1. Parse file (front matter + body)
-2. Compute SHA-256 hash
-3. Look up existing page by slug
-4. **No match** → `wp_insert_post()` → "created"
-5. **Match, same hash** → skip → "unchanged"
-6. **Match, different hash** → push guard: the post's current content must equal what pac last saved (`_pac_content_hash`) or the file's `expect_hash:`. Otherwise **refused, nothing written**
-7. Guard passes (or `--force`) → `wp_update_post()` → revision created → "updated"
-8. Write tracking meta (`_pac_managed`, `_pac_source`, `_pac_hash`, `_pac_content_hash`, `_pac_last_push_gmt`)
-9. Write user-defined meta from front matter
+1. Read the file and find the page by its slug
+2. **No page** → made → "created" (a draft unless the file has `status:`)
+3. **File and page say the same** → nothing written → "unchanged"
+4. **They differ** → only the differences are written → "updated", and it names them. A `meta:` key, `template:` or `parent:` pac wrote and the file no longer has is taken away; without `status:` the page keeps the one it has
+5. **The push would write over something changed in WordPress** since the last push → **refused, nothing written**, unless the file's `expect_hash:` shows it has seen the change, or `--force`
+
+`--dry-run` says which of these it would be, and writes nothing.
 
 A refused push means someone edited the page in WordPress. Pull it (`wp pac pull <slug> --revision-suffix`), merge the edits and the pulled `expect_hash:` line into your file, then push again. `--force` discards their edits: only on the site owner's word.
 
@@ -58,7 +56,7 @@ wp pac push company/about.html --user=1
 wp pac push company/team.html --user=1
 ```
 
-Re-pushing unchanged files is safe — hash check makes it a no-op.
+Re-pushing unchanged files is safe — nothing is written.
 
 ## Output
 

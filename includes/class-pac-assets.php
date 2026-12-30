@@ -7,11 +7,13 @@
  * @package Pages_as_Code
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class PAC_Assets {
+final class PAC_Assets {
 
 	/**
 	 * Enqueue CSS and JS for a PAC-managed post on the frontend.

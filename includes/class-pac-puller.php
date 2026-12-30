@@ -5,11 +5,13 @@
  * @package Pages_as_Code
  */
 
+declare(strict_types=1);
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class PAC_Puller {
+final class PAC_Puller {
 
 	/**
 	 * Pull a post by slug and write it to a file.
@@ -28,7 +30,7 @@ class PAC_Puller {
 	 * @return array|WP_Error Result array or error.
 	 */
 	public static function pull( $slug, $post_type = 'page', $options = array() ) {
-		$post = self::find_post_by_slug( $slug, $post_type );
+		$post = PAC_Pusher::find_post_by_slug( $slug, $post_type );
 		if ( ! $post ) {
 			return new WP_Error(
 				'pac_post_not_found',
@@ -74,31 +76,6 @@ class PAC_Puller {
 			'post_type' => $post->post_type,
 			'revision'  => $revision_id,
 		);
-	}
-
-	/**
-	 * Find a post by its slug within a given post type.
-	 *
-	 * @param string $slug      Post name (slug).
-	 * @param string $post_type Post-type slug.
-	 * @return WP_Post|null
-	 */
-	private static function find_post_by_slug( $slug, $post_type ) {
-		$query = new WP_Query( array(
-			'post_type'              => $post_type,
-			'name'                   => $slug,
-			'post_status'            => array( 'publish', 'draft', 'pending', 'private', 'future' ),
-			'posts_per_page'         => 1,
-			'no_found_rows'          => true,
-			'update_post_meta_cache' => false,
-			'update_post_term_cache' => false,
-		) );
-
-		if ( $query->have_posts() ) {
-			return $query->posts[0];
-		}
-
-		return null;
 	}
 
 	/**
@@ -182,7 +159,7 @@ class PAC_Puller {
 			$meta = array();
 			foreach ( $meta_keys as $key ) {
 				$value = get_post_meta( $post->ID, $key, true );
-				if ( '' !== $value ) {
+				if ( is_scalar( $value ) && '' !== $value ) {
 					$meta[ $key ] = $value;
 				}
 			}
@@ -252,25 +229,9 @@ class PAC_Puller {
 		$pages_root    = pac_pages_root();
 		$relative_path = '' !== $dir ? $dir . '/' . $filename : $filename;
 		$full_path     = $pages_root . '/' . $relative_path;
-		$root_real     = realpath( $pages_root );
-		$target_dir    = dirname( $full_path );
-		$target_real   = realpath( $target_dir );
 
-		// Reject directory traversal in output path.
-		if ( false === $root_real ) {
-			return new WP_Error( 'pac_path_error', 'Managed pages root is not available.' );
-		}
-		if ( false !== $target_real && $target_real !== $root_real && 0 !== strpos( $target_real . '/', $root_real . '/' ) ) {
-			return new WP_Error(
-				'pac_path_traversal',
-				sprintf( 'Output path outside managed root: %s', $relative_path )
-			);
-		}
-		if ( false === $target_real && $root_real !== $target_dir && 0 !== strpos( $target_dir, $root_real . '/' ) ) {
-			return new WP_Error(
-				'pac_path_traversal',
-				sprintf( 'Output path outside managed root: %s', $relative_path )
-			);
+		if ( ! PAC_Asset_Path::inside( $full_path, $pages_root ) ) {
+			return new WP_Error( 'pac_path_traversal', sprintf( 'Output path outside managed root: %s', $relative_path ) );
 		}
 
 		// Collision check.

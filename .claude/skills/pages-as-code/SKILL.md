@@ -68,4 +68,4 @@ Always try standard `wp` first. If it fails or the environment is GridPane (chec
 
 ## Validation
 
-Run `scripts/validate-page.sh <file>` to check front matter and basic block structure before pushing.
+Run `wp pac push <file> --dry-run` before pushing: it reads the front matter and says what would change. After the push, open the page in the block editor: a block it can't read asks to be recovered.

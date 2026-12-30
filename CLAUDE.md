@@ -9,12 +9,12 @@ WordPress plugin that provides file-backed Gutenberg pages. `.html` files with Y
 ```
 pages-as-code.php           Bootstrap, activation hook, WP-CLI registration
 includes/
-  class-pac-file.php         File parsing: front matter splitting, YAML parser, slug resolution, asset resolution
-  class-pac-pusher.php       Create/update pages, hash comparison, meta writes (incl. asset meta)
-  class-pac-cli.php          WP-CLI commands: push, pull, validate; argument handling, output formatting
+  class-pac-file.php         File parsing: path, front matter fields, slug resolution, asset resolution
+  class-pac-pusher.php       Reads the post, asks PAC_Decision, writes the answer and the record of it
+  class-pac-decision.php     What a push does to a post (pure); its two inputs are class-pac-wanted.php and class-pac-standing.php
+  class-pac-cli.php          WP-CLI commands: push, pull, hash; argument handling, output formatting
   class-pac-puller.php       Extract pages from WordPress: query, serialize, file write, revision tracking
-  class-pac-serializer.php   YAML front matter + block body serialization (shared by pull, future tools)
-  class-pac-validator.php    Block markup validation: parse_blocks() tree walker, per-block rules, JSON reports
+  class-pac-serializer.php   The file format, both ways: front matter (a small part of YAML) and body
   class-pac-assets.php       Frontend + editor CSS/JS enqueue for managed pages
   class-pac-asset-path.php   Convert asset paths between relative, absolute, and URL forms (single source of truth for portable storage)
 .claude/skills/pages-as-code/   Skill shipped to users (copied to pages dir on activation)
@@ -44,6 +44,7 @@ single source; `tools/pre-commit` syncs `PAC_VERSION` and regenerates `readme.tx
 - Capability: per post type (`pac_post_type_capability()`: the `pac_post_types` entry's `capability`, else the type's `edit_posts` cap — `edit_pages` for pages)
 - Post types: `page` plus whatever the `pac_post_types` filter registers (1.8.0+)
 - Zero external dependencies — bundled minimal YAML parser
+- What a push does is decided in `PAC_Decision` only: a new rule is a row in `tools/check-decision.php` first
 - No admin UI, no settings page, no dashboard widgets
 - Asset path meta (`_pac_css`, `_pac_js`) is wp-content-relative; route every read/write through `PAC_Asset_Path` (`includes/class-pac-asset-path.php`) — never store or interpret absolute paths directly.
 
@@ -56,16 +57,15 @@ php -l pages-as-code.php && php -l includes/*.php
 # Loading-precision check (read-only, exits non-zero on failure); README "## Load map"
 gp wp <site> eval-file wp-content/plugins/pages-as-code/tools/check.php
 
+# The decision's table and the format's round trip (plain PHP, no site)
+php8.5 tools/check-decision.php
+
 # Push guard (writes two throwaway private pages, deletes them; last line OK)
 gp wp <site> eval-file /var/www/<site>/htdocs/wp-content/plugins/pages-as-code/tools/check-push-guard.php
 
 # Test push cycle
 wp pac push test-page.html --user=1
 wp pac push test-page.html --user=1   # Should report "unchanged"
-
-# Validate block markup
-wp pac validate test-page.html --user=1   # JSON report, exit 0 if ok
-wp pac validate test-page.html --user=1 --strict  # Warnings also cause exit 1
 
 # Pull a page from WordPress
 wp pac pull about --user=1                # Writes pages/about.html
