@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 /**
- * Kaupang suite pre-commit hook: one version, synced everywhere. (kit v2.5, docs/kit/)
+ * Kaupang suite pre-commit hook: one version, synced everywhere. (kit v2.9, docs/kit/)
  *
  * The plugin header `Version:` in <repo-folder>.php is the single source of truth. On every commit:
  *   1. syncs it into the *_VERSION constant, readme.txt `Stable tag:`, readme.meta.json `stableTag`,
@@ -15,7 +15,8 @@
  *      (plugin-local checks, e.g. build --check — note: those see the working tree, not the index, so keep generated
  *      files staged together with their sources);
  *   6. runs tools/structure.php when the plugin has tools/structure/rules.php: a new break of the code rules is refused
- *      (it too sees the working tree).
+ *      (it too sees the working tree);
+ *   7. runs tools/pure.php when the plugin has tests/pure: the rules that need no WordPress, in milliseconds.
  *
  * Install (per checkout, as the site user), one of:
  *   GridPane server: git config core.hooksPath /usr/local/share/kaupang-kit/hooks && git config core.fileMode false
@@ -327,6 +328,14 @@ if ( is_file( 'tools/structure.php' ) && is_file( 'tools/structure/rules.php' ) 
 	exec( 'php tools/structure.php --quiet', $structure, $code );
 	if ( 0 !== $code ) {
 		fail( "tools/structure.php:\n" . implode( "\n", $structure ) );
+	}
+}
+if ( is_file( 'tools/pure.php' ) && is_dir( 'tests/pure' ) ) {
+	// The plugin's own classes load here, so it takes the suite's PHP; the server's plain `php` is older.
+	$php = trim( (string) shell_exec( 'command -v php8.5 2>/dev/null' ) ) ?: 'php';
+	exec( escapeshellarg( $php ) . ' tools/pure.php 2>&1', $pure, $code );
+	if ( 0 !== $code ) {
+		fail( "tools/pure.php:\n" . implode( "\n", preg_grep( '/^  ok /', $pure, PREG_GREP_INVERT ) ) );
 	}
 }
 
